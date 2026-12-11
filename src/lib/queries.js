@@ -19,6 +19,7 @@ export const keys = {
   ratings: (rideId) => ['ratings', rideId],
   notifications: ['notifications'],
   ridePassengers: (rideId) => ['ride-passengers', rideId],
+  rideRequests: (rideId) => ['ride-requests', rideId],
 }
 
 // Lève l'erreur Supabase (si besoin) et renvoie les données
@@ -291,6 +292,23 @@ export function useRidePassengers(rideId, enabled) {
   })
 }
 
+// Demandes pour rejoindre un trajet : le conducteur voit toutes celles de son trajet, un passager
+// ne voit que la sienne (la RLS filtre). status : 'pending' (en attente) ou 'refused'.
+export function useRideRequests(rideId, enabled = true) {
+  return useQuery({
+    queryKey: keys.rideRequests(rideId),
+    enabled,
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from('ride_requests')
+          .select('id, ride_id, user_id, status, created_at')
+          .eq('ride_id', rideId)
+          .order('created_at', { ascending: true }),
+      ) ?? [],
+  })
+}
+
 // Mes propres notes données sur un trajet (la RLS ne renvoie que les miennes)
 export function useMyRatings(rideId, enabled) {
   return useQuery({
@@ -312,6 +330,8 @@ function refreshAfterRideChange(qc, rideId) {
   if (rideId) {
     qc.invalidateQueries({ queryKey: keys.ride(rideId) })
     qc.invalidateQueries({ queryKey: keys.reservations(rideId) })
+    qc.invalidateQueries({ queryKey: keys.ridePassengers(rideId) })
+    qc.invalidateQueries({ queryKey: keys.rideRequests(rideId) })
   }
 }
 
@@ -333,14 +353,31 @@ export function useCreateRecurringRides() {
   })
 }
 
-export function useJoinRide() {
+// Le passager envoie une demande ; il n'entre dans le trajet que si le conducteur l'accepte
+export function useRequestRide() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (rideId) => unwrap(await supabase.rpc('join_ride', { p_ride_id: rideId })),
-    onSuccess: (_data, rideId) => {
-      refreshAfterRideChange(qc, rideId)
-      qc.invalidateQueries({ queryKey: keys.messages(rideId) }) // le chat devient lisible
-    },
+    mutationFn: async (rideId) => unwrap(await supabase.rpc('request_ride', { p_ride_id: rideId })),
+    onSuccess: (_data, rideId) => refreshAfterRideChange(qc, rideId),
+  })
+}
+
+// Le passager retire sa demande en attente
+export function useCancelRideRequest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (rideId) => unwrap(await supabase.rpc('cancel_ride_request', { p_ride_id: rideId })),
+    onSuccess: (_data, rideId) => refreshAfterRideChange(qc, rideId),
+  })
+}
+
+// Le conducteur accepte (accept = true) ou refuse une demande
+export function useAnswerRideRequest(rideId) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ requestId, accept }) =>
+      unwrap(await supabase.rpc('answer_ride_request', { p_request_id: requestId, p_accept: accept })),
+    onSuccess: () => refreshAfterRideChange(qc, rideId),
   })
 }
 
@@ -511,6 +548,12 @@ export function useRealtimeSync(enabled) {
         qc.invalidateQueries({ queryKey: ['reservations'] })
         qc.invalidateQueries({ queryKey: ['ride-passengers'] })
         qc.invalidateQueries({ queryKey: ['my-rides'] })
+        qc.invalidateQueries({ queryKey: ['ride'] })
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ride_requests' }, () => {
+        qc.invalidateQueries({ queryKey: ['ride-requests'] })
+        qc.invalidateQueries({ queryKey: ['ride-passengers'] })
+        qc.invalidateQueries({ queryKey: ['reservations'] })
         qc.invalidateQueries({ queryKey: ['ride'] })
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, () =>

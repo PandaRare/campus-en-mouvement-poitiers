@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 
-// Même règle que le trigger SQL enforce_univ_email (le serveur reste l'arbitre final)
-const UNIV_EMAIL = /^[^@\s]+@(etu\.)?univ-poitiers\.fr$/i
+// Même règle que le trigger SQL enforce_univ_email (le serveur reste l'arbitre final) :
+// @univ-poitiers.fr, @etu.univ-poitiers.fr et tout autre sous-domaine de univ-poitiers.fr
+const UNIV_EMAIL = /^[^@\s]+@([a-z0-9-]+\.)*univ-poitiers\.fr$/i
 const UNIV_ERROR =
-  'L’inscription est réservée aux adresses @etu.univ-poitiers.fr et @univ-poitiers.fr.'
+  'L’inscription est réservée aux adresses de l’Université de Poitiers (@univ-poitiers.fr, @etu.univ-poitiers.fr).'
 
 export default function Auth() {
   const [mode, setMode] = useState('login') // 'login' | 'signup'
@@ -34,7 +35,7 @@ export default function Auth() {
             emailRedirectTo: `${window.location.origin}/`,
           },
         })
-      : await supabase.auth.signInWithPassword({ email, password })
+      : await supabase.auth.signInWithPassword({ email: email.trim(), password })
 
     if (error) {
       // Le trigger SQL refuse les autres domaines ; Supabase ne remonte alors qu'une erreur générique
