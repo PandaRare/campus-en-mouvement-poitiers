@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Users, Clock, MapPin, Send, LogOut, Flag, Leaf, Lock, Repeat } from 'lucide-react'
+import { ArrowLeft, Check, Users, Clock, MapPin, Send, LogOut, Flag, Leaf, Lock, Repeat, X } from 'lucide-react'
 import AttendancePanel from '../components/AttendancePanel'
 import DriverTag from '../components/DriverTag'
 import OfflineNotice from '../components/OfflineNotice'
@@ -10,17 +10,20 @@ import RidesMap from '../components/RidesMap'
 import { formatDistance, hasRoute } from '../lib/geo'
 import { DEFAULT_VEHICLE, VEHICLES, formatKg, tripSavings } from '../lib/co2'
 import {
+  useAnswerRideRequest,
   useCancelRide,
+  useCancelRideRequest,
   useCancelSeries,
-  useJoinRide,
   useLeaveRide,
   useMarkRideNotificationsRead,
   useMessages,
   useProfile,
   useProfiles,
   useReservations,
+  useRequestRide,
   useRide,
   useRidePassengers,
+  useRideRequests,
   useSendMessage,
 } from '../lib/queries'
 
@@ -37,6 +40,7 @@ const timeFormat = new Intl.DateTimeFormat('fr-FR', {
   minute: '2-digit',
 })
 
+const NO_REQUESTS = [] // référence stable (évite de recalculer les useMemo)
 const CONFIRM_WINDOW_MS = 7 * 24 * 3600 * 1000 // identique à la limite côté SQL
 
 export default function RideDetails({ session }) {
@@ -71,10 +75,26 @@ export default function RideDetails({ session }) {
     [passengerProfiles.data],
   )
 
+  // Demandes pour rejoindre : le conducteur voit toutes celles de son trajet, un passager la sienne
+  const requestsQuery = useRideRequests(id, Boolean(ride) && !myReservation)
+  const requests = requestsQuery.data ?? NO_REQUESTS
+  const myRequest = isDriver ? null : requests.find((r) => r.user_id === userId)
+  const pendingRequests = useMemo(
+    () => (isDriver ? requests.filter((r) => r.status === 'pending') : []),
+    [isDriver, requests],
+  )
+  const requesterProfiles = useProfiles(useMemo(() => pendingRequests.map((r) => r.user_id), [pendingRequests]))
+  const requesterById = useMemo(
+    () => new Map((requesterProfiles.data ?? []).map((p) => [p.id, p])),
+    [requesterProfiles.data],
+  )
+
   // Ouvrir un trajet marque ses notifications (messages, passagers) comme lues
   const { mutate: markRideRead } = useMarkRideNotificationsRead(id)
 
-  const joinRide = useJoinRide()
+  const requestRide = useRequestRide()
+  const cancelRequest = useCancelRideRequest()
+  const answerRequest = useAnswerRideRequest(id)
   const leaveRide = useLeaveRide()
   const cancelRide = useCancelRide()
   const cancelSeries = useCancelSeries()
@@ -92,9 +112,16 @@ export default function RideDetails({ session }) {
   }, [isMember, messages.length, passengerIds.length, markRideRead])
 
   const busy =
-    joinRide.isPending || leaveRide.isPending || cancelRide.isPending || cancelSeries.isPending
+    requestRide.isPending ||
+    cancelRequest.isPending ||
+    answerRequest.isPending ||
+    leaveRide.isPending ||
+    cancelRide.isPending ||
+    cancelSeries.isPending
   const actionError =
-    joinRide.error ??
+    requestRide.error ??
+    cancelRequest.error ??
+    answerRequest.error ??
     leaveRide.error ??
     cancelRide.error ??
     cancelSeries.error ??
@@ -203,7 +230,7 @@ export default function RideDetails({ session }) {
           {!isMember && !isPast && (
             <li className="flex items-start gap-2">
               <Lock size={16} className="text-pine-500 mt-0.5 shrink-0" />
-              Adresses exactes et point de rendez-vous communiqués une fois le trajet rejoint.
+              Adresses exactes et point de rendez-vous communiqués une fois votre demande acceptée.
             </li>
           )}
           {ride.meeting_label && (
@@ -279,17 +306,34 @@ export default function RideDetails({ session }) {
               <LogOut size={18} />
               {leaveRide.isPending ? 'Annulation…' : 'Quitter ce trajet'}
             </button>
+          ) : myRequest?.status === 'pending' ? (
+            <>
+              <p className="bg-pine-100 rounded-xl px-4 py-3 text-sm">
+                Demande envoyée : le conducteur doit l’accepter. Vous serez prévenu de sa réponse.
+              </p>
+              <button
+                onClick={() => cancelRequest.mutate(id)}
+                disabled={busy}
+                className="border-pine-100 w-full rounded-xl border py-3.5 font-medium disabled:opacity-50"
+              >
+                {cancelRequest.isPending ? 'Annulation…' : 'Annuler ma demande'}
+              </button>
+            </>
+          ) : myRequest?.status === 'refused' ? (
+            <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800">
+              Le conducteur a refusé votre demande pour ce trajet.
+            </p>
           ) : (
             <button
-              onClick={() => joinRide.mutate(id)}
+              onClick={() => requestRide.mutate(id)}
               disabled={busy || ride.seats < 1}
               className="bg-pine-900 w-full rounded-xl py-3.5 font-medium text-white disabled:opacity-50"
             >
               {ride.seats < 1
                 ? 'Complet'
-                : joinRide.isPending
-                  ? 'Réservation…'
-                  : 'Rejoindre ce trajet'}
+                : requestRide.isPending
+                  ? 'Envoi…'
+                  : 'Demander à rejoindre ce trajet'}
             </button>
           )}
         </div>
@@ -303,6 +347,50 @@ export default function RideDetails({ session }) {
 
       {canConfirm && <AttendancePanel ride={ride} isDriver={isDriver} reservations={reservations} />}
       {canConfirm && <RatingPanel ride={ride} isDriver={isDriver} reservations={reservations} />}
+
+      {isDriver && !isPast && pendingRequests.length > 0 && (
+        <section className="border-pine-500 mt-6 rounded-2xl border bg-white p-5">
+          <h2 className="mb-3 font-medium">
+            Demandes en attente <span className="text-pine-500">({pendingRequests.length})</span>
+          </h2>
+          <ul className="space-y-3">
+            {pendingRequests.map((request) => (
+              <li key={request.id} className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <DriverTag
+                    profile={requesterById.get(request.user_id)}
+                    id={request.user_id}
+                    fallback="Passager"
+                  />
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => answerRequest.mutate({ requestId: request.id, accept: false })}
+                    disabled={busy}
+                    aria-label="Refuser la demande"
+                    className="rounded-xl border border-red-200 px-3 py-2 text-red-800 disabled:opacity-50"
+                  >
+                    <X size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => answerRequest.mutate({ requestId: request.id, accept: true })}
+                    disabled={busy || ride.seats < 1}
+                    aria-label="Accepter la demande"
+                    className="bg-pine-900 rounded-xl px-3 py-2 text-white disabled:opacity-50"
+                  >
+                    <Check size={18} />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {ride.seats < 1 && (
+            <p className="text-pine-700 mt-3 text-xs">Le trajet est complet : vous ne pouvez plus accepter de demande.</p>
+          )}
+        </section>
+      )}
 
       {isMember && (
         <section className="border-pine-100 mt-6 rounded-2xl border bg-white p-5">
@@ -336,7 +424,7 @@ export default function RideDetails({ session }) {
 
         {!isMember ? (
           <p className="border-pine-100 text-pine-700 rounded-2xl border border-dashed p-6 text-center text-sm">
-            Rejoignez le trajet pour discuter avec le conducteur et les passagers.
+            Une fois votre demande acceptée, vous pourrez discuter avec le conducteur et les passagers.
           </p>
         ) : (
           <>

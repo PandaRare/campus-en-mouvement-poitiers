@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bell, CalendarX, MessageCircle, UserMinus, UserPlus } from 'lucide-react'
+import { Bell, CalendarX, MessageCircle, UserCheck, UserMinus, UserPlus, UserX } from 'lucide-react'
 import { useMarkNotificationsRead, useNotifications } from '../lib/queries'
 
 const ICONS = {
@@ -7,6 +7,9 @@ const ICONS = {
   passenger_joined: UserPlus,
   passenger_left: UserMinus,
   ride_cancelled: CalendarX,
+  request_received: UserPlus,
+  request_accepted: UserCheck,
+  request_refused: UserX,
   test: Bell,
 }
 
@@ -46,8 +49,8 @@ export default function Notifications() {
         <p className="text-pine-700 text-sm">Chargement…</p>
       ) : notifications.length === 0 ? (
         <p className="border-pine-100 text-pine-700 rounded-2xl border border-dashed p-6 text-center text-sm">
-          Rien pour l’instant. Vous serez prévenu ici de chaque message, nouveau passager,
-          désistement ou annulation.{' '}
+          Rien pour l’instant. Vous serez prévenu ici de chaque message, demande de trajet,
+          réponse du conducteur, désistement ou annulation.{' '}
           <Link to="/compte" className="underline underline-offset-4">
             Activer les notifications sur cet appareil
           </Link>
