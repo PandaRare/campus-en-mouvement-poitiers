@@ -9,6 +9,7 @@ import {
 import { Bell, Search, Route as RouteIcon, Leaf, User } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import Auth from './pages/Auth'
+import ResetPassword from './pages/ResetPassword'
 import Carpooling from './pages/Carpooling'
 import RideDetails from './pages/RideDetails'
 import MyRides from './pages/MyRides'
@@ -83,6 +84,7 @@ function BottomNav() {
 export default function App() {
   const [session, setSession] = useState(null)
   const [ready, setReady] = useState(false)
+  const [recovery, setRecovery] = useState(false)
 
   useEffect(() => {
     supabase.auth
@@ -92,6 +94,7 @@ export default function App() {
       .finally(() => setReady(true))
     const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       if (event === 'SIGNED_OUT') clearUserCaches()
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true)
       setSession(next)
     })
     return () => sub.subscription.unsubscribe()
@@ -112,6 +115,11 @@ export default function App() {
 
   if (!session) {
     return <Auth />
+  }
+
+  // Lien « mot de passe oublié » ouvert : on demande le nouveau mot de passe avant tout
+  if (recovery) {
+    return <ResetPassword onDone={() => setRecovery(false)} />
   }
 
   return (
