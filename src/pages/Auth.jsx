@@ -1,51 +1,48 @@
-import { useState } from "react";
-import { supabase } from "../lib/supabase";
+import { useState } from 'react'
+import { supabase } from '../lib/supabase'
 
 // Même règle que le trigger SQL enforce_univ_email (le serveur reste l'arbitre final) :
 // @univ-poitiers.fr, @etu.univ-poitiers.fr et tout autre sous-domaine de univ-poitiers.fr
-const UNIV_EMAIL = /^[^@\s]+@([a-z0-9-]+\.)*univ-poitiers\.fr$/i;
+const UNIV_EMAIL = /^[^@\s]+@([a-z0-9-]+\.)*univ-poitiers\.fr$/i
 const UNIV_ERROR =
-  "L’inscription est réservée aux adresses de l’Université de Poitiers (@univ-poitiers.fr, @etu.univ-poitiers.fr).";
+  'L’inscription est réservée aux adresses de l’Université de Poitiers (@univ-poitiers.fr, @etu.univ-poitiers.fr).'
 
 export default function Auth() {
-  const [mode, setMode] = useState("login"); // 'login' | 'signup' | 'forgot'
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState(null); // { type, text }
+  const [mode, setMode] = useState('login') // 'login' | 'signup' | 'forgot'
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState(null) // { type, text }
 
-  const isSignup = mode === "signup";
-  const isForgot = mode === "forgot";
+  const isSignup = mode === 'signup'
+  const isForgot = mode === 'forgot'
 
   async function handleSubmit(e) {
-    e.preventDefault();
-    setMessage(null);
+    e.preventDefault()
+    setMessage(null)
 
     if (isSignup && !UNIV_EMAIL.test(email.trim())) {
-      setMessage({ type: "error", text: UNIV_ERROR });
-      return;
+      setMessage({ type: 'error', text: UNIV_ERROR })
+      return
     }
 
-    setBusy(true);
+    setBusy(true)
 
     if (isForgot) {
       // Même message que l'adresse existe ou non : on ne révèle pas quels comptes existent
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
-        {
-          redirectTo: `${window.location.origin}/`,
-        },
-      );
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/`,
+      })
       setMessage(
         resetError
-          ? { type: "error", text: resetError.message }
+          ? { type: 'error', text: resetError.message }
           : {
-              type: "ok",
-              text: "Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pensez à vérifier vos courriers indésirables.",
+              type: 'ok',
+              text: 'Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pensez à vérifier vos courriers indésirables.',
             },
-      );
-      setBusy(false);
-      return;
+      )
+      setBusy(false)
+      return
     }
 
     const { error } = isSignup
@@ -56,23 +53,20 @@ export default function Auth() {
             emailRedirectTo: `${window.location.origin}/`,
           },
         })
-      : await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
+      : await supabase.auth.signInWithPassword({ email: email.trim(), password })
 
     if (error) {
       // Le trigger SQL refuse les autres domaines ; Supabase ne remonte alors qu'une erreur générique
-      const refused = /database error saving new user/i.test(error.message);
-      setMessage({ type: "error", text: refused ? UNIV_ERROR : error.message });
+      const refused = /database error saving new user/i.test(error.message)
+      setMessage({ type: 'error', text: refused ? UNIV_ERROR : error.message })
     } else if (isSignup) {
       setMessage({
-        type: "ok",
-        text: "Compte créé. Confirmez votre adresse via le lien reçu par e-mail.",
-      });
+        type: 'ok',
+        text: 'Compte créé. Confirmez votre adresse via le lien reçu par e-mail.',
+      })
     }
     // En connexion réussie, App.jsx bascule automatiquement via onAuthStateChange.
-    setBusy(false);
+    setBusy(false)
   }
 
   return (
@@ -114,7 +108,7 @@ export default function Auth() {
               type="password"
               required
               minLength={8}
-              autoComplete={isSignup ? "new-password" : "current-password"}
+              autoComplete={isSignup ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="8 caractères minimum"
@@ -126,9 +120,9 @@ export default function Auth() {
         {message && (
           <p
             className={`rounded-xl px-4 py-3 text-sm ${
-              message.type === "error"
-                ? "bg-red-50 text-red-800"
-                : "bg-pine-100 text-pine-900"
+              message.type === 'error'
+                ? 'bg-red-50 text-red-800'
+                : 'bg-pine-100 text-pine-900'
             }`}
           >
             {message.text}
@@ -141,12 +135,12 @@ export default function Auth() {
           className="bg-pine-900 w-full rounded-xl py-3.5 font-medium text-white disabled:opacity-50"
         >
           {busy
-            ? "Un instant…"
+            ? 'Un instant…'
             : isForgot
-              ? "Envoyer le lien"
+              ? 'Envoyer le lien'
               : isSignup
-                ? "Créer mon compte"
-                : "Me connecter"}
+                ? 'Créer mon compte'
+                : 'Me connecter'}
         </button>
       </form>
 
@@ -154,21 +148,19 @@ export default function Auth() {
         <button
           type="button"
           onClick={() => {
-            setMode(mode === "login" ? "signup" : "login");
-            setMessage(null);
+            setMode(mode === 'login' ? 'signup' : 'login')
+            setMessage(null)
           }}
           className="text-pine-700 text-sm underline underline-offset-4"
         >
-          {mode === "login"
-            ? "Créer un compte étudiant"
-            : "J’ai déjà un compte"}
+          {mode === 'login' ? 'Créer un compte étudiant' : 'J’ai déjà un compte'}
         </button>
-        {mode === "login" && (
+        {mode === 'login' && (
           <button
             type="button"
             onClick={() => {
-              setMode("forgot");
-              setMessage(null);
+              setMode('forgot')
+              setMessage(null)
             }}
             className="text-pine-700 text-sm underline underline-offset-4"
           >
@@ -177,5 +169,5 @@ export default function Auth() {
         )}
       </div>
     </main>
-  );
+  )
 }
